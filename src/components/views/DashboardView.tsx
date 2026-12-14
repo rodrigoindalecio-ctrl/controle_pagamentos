@@ -62,6 +62,7 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
   const [showPendingModal, setShowPendingModal] = useState(false);
   const [showContractsModal, setShowContractsModal] = useState(false);
   const [showCancellationsModal, setShowCancellationsModal] = useState(false);
+  const [showAnnualBalanceModal, setShowAnnualBalanceModal] = useState(false);
   const [showBVInMix, setShowBVInMix] = useState(false);
 
   if (!stats) return (
@@ -479,31 +480,39 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
 
           {/* Row 3 */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 lg:gap-6">
-            <StatCard
-              label={`Balanço do Ano (${filterYear})`}
-              value={eventsTotalInYear.toString()}
-              icon={CheckCircle}
-              color="text-[#883545]"
+            <div
+              onClick={() => setShowAnnualBalanceModal(true)}
+              className="cursor-pointer group relative touch-none select-none transition-transform active:scale-95"
             >
-              <div className="space-y-1.5 mt-2">
-                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-500 rounded-full transition-all duration-500"
-                    style={{ width: `${eventsDonePercent}%` }}
-                  />
-                </div>
-                <div className="space-y-1 pt-1 border-t border-slate-50">
-                  <div className="flex justify-between text-[11px] font-bold">
-                    <span className="text-slate-400">REALIZADOS:</span>
-                    <span className="text-emerald-600">{eventsDoneInYear}</span>
+              <StatCard
+                label={`Balanço do Ano (${filterYear})`}
+                value={eventsTotalInYear.toString()}
+                icon={CheckCircle}
+                color="text-[#883545]"
+              >
+                <div className="space-y-1.5 mt-2">
+                  <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                      style={{ width: `${eventsDonePercent}%` }}
+                    />
                   </div>
-                  <div className="flex justify-between text-[11px] font-bold">
-                    <span className="text-slate-400">A REALIZAR:</span>
-                    <span className="text-[#883545]">{eventsUpcomingInYear}</span>
+                  <div className="space-y-1 pt-1 border-t border-slate-50">
+                    <div className="flex justify-between text-[11px] font-bold">
+                      <span className="text-slate-400">REALIZADOS:</span>
+                      <span className="text-emerald-600">{eventsDoneInYear}</span>
+                    </div>
+                    <div className="flex justify-between text-[11px] font-bold">
+                      <span className="text-slate-400">A REALIZAR:</span>
+                      <span className="text-[#883545]">{eventsUpcomingInYear}</span>
+                    </div>
+                  </div>
+                  <div className="text-[9px] font-black text-center text-[#883545]/50 uppercase tracking-widest pt-1 group-hover:text-[#883545] transition-colors">
+                    Clique para detalhes
                   </div>
                 </div>
-              </div>
-            </StatCard>
+              </StatCard>
+            </div>
             <StatCard label="Média Mensal" value={`R$ ${((stats.chartData && stats.chartData.length > 0) ? (stats.chartData.reduce((sum, d) => sum + d.revenue, 0) / stats.chartData.length) : 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} icon={Calendar} color="text-slate-600" />
             <div
               onClick={() => setShowCancellationsModal(true)}
@@ -713,6 +722,13 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
         onClose={() => setShowCancellationsModal(false)}
         brides={brides}
         filterYear={filterYear}
+      />
+      <AnnualBalanceModal
+        isOpen={showAnnualBalanceModal}
+        onClose={() => setShowAnnualBalanceModal(false)}
+        events={yearEvents}
+        filterYear={filterYear}
+        todayStart={todayStart}
       />
       <PendingModal
         isOpen={showPendingModal}
@@ -1080,6 +1096,144 @@ const ContractsModal = ({ isOpen, onClose, brides, months }: { isOpen: boolean, 
               monthLabel={selectedDetail?.label || ''}
               brides={brides}
             />
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+const AnnualBalanceModal = ({ isOpen, onClose, events, filterYear, todayStart }: { isOpen: boolean, onClose: () => void, events: Bride[], filterYear: string, todayStart: Date }) => {
+  const [filterTab, setFilterTab] = useState<'all' | 'done' | 'upcoming'>('all');
+
+  const isEventDone = (b: Bride) => {
+    const status = (b.status || '').trim().toLowerCase();
+    if (status === 'concluído' || status === 'concluido') return true;
+    const eventDate = parseDate(b.event_date);
+    if (!eventDate) return false;
+    eventDate.setHours(0, 0, 0, 0);
+    return eventDate < todayStart;
+  };
+
+  const sortedEvents = [...events].sort((a, b) => {
+    const tA = a.event_date ? (parseDate(a.event_date)?.getTime() || 0) : 0;
+    const tB = b.event_date ? (parseDate(b.event_date)?.getTime() || 0) : 0;
+    return tA - tB;
+  });
+
+  const doneCount = sortedEvents.filter(isEventDone).length;
+  const upcomingCount = sortedEvents.length - doneCount;
+
+  const visibleEvents = sortedEvents.filter(b => {
+    if (filterTab === 'done') return isEventDone(b);
+    if (filterTab === 'upcoming') return !isEventDone(b);
+    return true;
+  });
+
+  const totalBilled = visibleEvents.reduce((sum, b) => sum + (Number(b.contract_value) || 0), 0);
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 lg:p-4">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" />
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0, y: 20 }}
+            animate={{ scale: 1, opacity: 1, y: 0 }}
+            exit={{ scale: 0.9, opacity: 0, y: 20 }}
+            className="relative bg-white w-full max-w-3xl max-h-[90vh] rounded-2xl shadow-2xl overflow-hidden border border-[#883545]/10 flex flex-col"
+          >
+            <div className="bg-[#883545]/5 p-4 border-b border-[#883545]/10 flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="size-9 bg-[#883545] text-white rounded-xl flex items-center justify-center">
+                  <CheckCircle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm lg:text-lg font-bold text-slate-800 leading-tight">
+                    Balanço do Ano ({filterYear})
+                  </h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                    {doneCount} realizados • {upcomingCount} a realizar • {sortedEvents.length} total
+                  </p>
+                </div>
+              </div>
+              <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-full transition-colors">
+                <X className="w-4 h-4 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="px-4 pt-3 pb-2 border-b border-slate-100 flex gap-2 shrink-0">
+              <button
+                onClick={() => setFilterTab('all')}
+                className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${filterTab === 'all' ? 'bg-[#883545] text-white shadow-sm' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+              >
+                Todos ({sortedEvents.length})
+              </button>
+              <button
+                onClick={() => setFilterTab('done')}
+                className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${filterTab === 'done' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+              >
+                Realizados ({doneCount})
+              </button>
+              <button
+                onClick={() => setFilterTab('upcoming')}
+                className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${filterTab === 'upcoming' ? 'bg-[#883545]/80 text-white shadow-sm' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+              >
+                A Realizar ({upcomingCount})
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 lg:p-4">
+              {visibleEvents.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 text-xs font-bold italic">
+                  Nenhum evento encontrado neste filtro.
+                </div>
+              ) : (
+                <table className="w-full text-left border-separate border-spacing-0">
+                  <thead className="sticky top-0 bg-white z-10">
+                    <tr>
+                      <th className="py-2 px-3 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100">Nome</th>
+                      <th className="py-2 px-3 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100 whitespace-nowrap">Data</th>
+                      <th className="py-2 px-3 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100">Tipo de Contrato</th>
+                      <th className="py-2 px-3 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100 text-right whitespace-nowrap">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {visibleEvents.map((bride) => {
+                      const done = isEventDone(bride);
+                      return (
+                        <tr key={bride.id} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${done ? 'bg-emerald-500' : 'bg-[#883545]'}`} title={done ? 'Realizado' : 'A realizar'} />
+                              <span className="text-xs font-bold text-slate-800">{bride.name}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-xs font-medium text-slate-600 whitespace-nowrap">
+                            {bride.event_date ? formatDisplayDate(bride.event_date) : '-'}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs font-medium text-slate-600">
+                            {bride.service_type || 'Não definido'}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs font-black text-slate-800 text-right whitespace-nowrap">
+                            R$ {(Number(bride.contract_value) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="bg-[#883545] text-white px-5 py-3.5 flex justify-between items-center shrink-0">
+              <span className="text-xs font-black uppercase tracking-widest">
+                Valor Total Faturado ({visibleEvents.length} {visibleEvents.length === 1 ? 'evento' : 'eventos'})
+              </span>
+              <span className="text-base lg:text-lg font-black whitespace-nowrap">
+                R$ {totalBilled.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
           </motion.div>
         </div>
       )}
