@@ -149,39 +149,31 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
     }
   });
 
-  // 2. Parceiro que mais gera BV (Baseado nos pagamentos da conta BV - ID 58)
-  const bvPayments = payments.filter(p =>
-    p.bride_id === 58 &&
-    (p.status || '').trim().toLowerCase() === 'pago'
-  );
+  // 2. Balanço de Eventos do Ano (Realizados x A Realizar)
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
 
-  // Filtrar payments pelo ano/mês se necessário (padrão é o ano inteiro se filterMonth for all)
-  const bvInPeriod = bvPayments.filter(p => {
-    const d = p.payment_date ? parseDate(p.payment_date) : null;
-    if (!d) return false;
-    const year = d.getFullYear();
-    const month = d.getMonth() + 1;
-    if (filterMonth === 'all') return String(year) === filterYear;
-    return String(year) === filterYear && String(month) === filterMonth;
+  const yearEvents = brides.filter(b => {
+    if (b.id === 58) return false; // Esconde a conta interna de BV
+    const status = (b.status || '').trim().toLowerCase();
+    if (status !== 'ativa' && status !== 'concluído' && status !== 'concluido') return false;
+    const eventDate = b.event_date ? parseDate(b.event_date) : null;
+    if (!eventDate) return false;
+    return eventDate.getFullYear() === Number(filterYear);
   });
 
-  const bvMap = new Map();
-  bvInPeriod.forEach(p => {
-    let partner = (p as any).partner_name;
-    if (!partner) {
-      partner = settings.partners.find(name => p.description?.includes(name)) || 'Outros';
-    }
-    bvMap.set(partner, (bvMap.get(partner) || 0) + (Number(p.amount_paid) || 0));
-  });
+  const eventsDoneInYear = yearEvents.filter(b => {
+    const status = (b.status || '').trim().toLowerCase();
+    if (status === 'concluído' || status === 'concluido') return true;
+    const eventDate = parseDate(b.event_date);
+    if (!eventDate) return false;
+    eventDate.setHours(0, 0, 0, 0);
+    return eventDate < todayStart;
+  }).length;
 
-  let topBVPartner = 'N/A';
-  let topBVAmount = 0;
-  bvMap.forEach((amount, partner) => {
-    if (amount > topBVAmount) {
-      topBVAmount = amount;
-      topBVPartner = partner;
-    }
-  });
+  const eventsTotalInYear = yearEvents.length;
+  const eventsUpcomingInYear = eventsTotalInYear - eventsDoneInYear;
+  const eventsDonePercent = eventsTotalInYear > 0 ? Math.round((eventsDoneInYear / eventsTotalInYear) * 100) : 0;
 
   const yearlyRevenueForFilter = payments.filter(p => {
     const d = p.payment_date ? parseDate(p.payment_date) : null;
@@ -488,13 +480,28 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
           {/* Row 3 */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 lg:gap-6">
             <StatCard
-              label="Melhor Parceiro BV"
-              value={topBVPartner}
-              icon={Trophy}
+              label={`Balanço do Ano (${filterYear})`}
+              value={eventsTotalInYear.toString()}
+              icon={CheckCircle}
               color="text-[#883545]"
             >
-              <div className="text-[11px] font-bold text-[#883545]/60 mt-1">
-                R$ {topBVAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} gerados
+              <div className="space-y-1.5 mt-2">
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                    style={{ width: `${eventsDonePercent}%` }}
+                  />
+                </div>
+                <div className="space-y-1 pt-1 border-t border-slate-50">
+                  <div className="flex justify-between text-[11px] font-bold">
+                    <span className="text-slate-400">REALIZADOS:</span>
+                    <span className="text-emerald-600">{eventsDoneInYear}</span>
+                  </div>
+                  <div className="flex justify-between text-[11px] font-bold">
+                    <span className="text-slate-400">A REALIZAR:</span>
+                    <span className="text-[#883545]">{eventsUpcomingInYear}</span>
+                  </div>
+                </div>
               </div>
             </StatCard>
             <StatCard label="Média Mensal" value={`R$ ${((stats.chartData && stats.chartData.length > 0) ? (stats.chartData.reduce((sum, d) => sum + d.revenue, 0) / stats.chartData.length) : 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} icon={Calendar} color="text-slate-600" />
