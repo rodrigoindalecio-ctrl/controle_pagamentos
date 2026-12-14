@@ -4,7 +4,7 @@ import DoughnutChart from "../../DoughnutChart";
 import GhostLinesChart from "../../GhostLinesChart";
 import { Header, StatCard, parseDate, formatDisplayDate } from "../../App";
 import { Bride, Payment, DashboardStats, AppSettings } from "../../types";
-import { Calendar, TrendingUp, Wallet, Clock, Settings, Plus, CircleDollarSign, CheckCircle, XCircle, UserMinus, Award, Trophy, ChevronDown, X, Users, Heart, FileText } from "lucide-react";
+import { Calendar, TrendingUp, Wallet, Clock, Settings, Plus, CircleDollarSign, CheckCircle, XCircle, UserMinus, Award, Trophy, ChevronDown, X, Users, Heart, FileText, MapPin } from "lucide-react";
 
 const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilterYear, filterMonth, setFilterMonth, settings, userProfile, isLoading }: { stats: DashboardStats | null, payments: Payment[], brides: Bride[], onViewAll: () => void, filterYear: string, setFilterYear: (y: string) => void, filterMonth: string, setFilterMonth: (m: string) => void, settings: AppSettings, key?: string, userProfile: any, isLoading?: boolean }) => {
   const currentYear = new Date().getFullYear();
@@ -63,6 +63,7 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
   const [showContractsModal, setShowContractsModal] = useState(false);
   const [showCancellationsModal, setShowCancellationsModal] = useState(false);
   const [showAnnualBalanceModal, setShowAnnualBalanceModal] = useState(false);
+  const [showLocationsModal, setShowLocationsModal] = useState(false);
   const [showBVInMix, setShowBVInMix] = useState(false);
 
   if (!stats) return (
@@ -175,6 +176,34 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
   const eventsTotalInYear = yearEvents.length;
   const eventsUpcomingInYear = eventsTotalInYear - eventsDoneInYear;
   const eventsDonePercent = eventsTotalInYear > 0 ? Math.round((eventsDoneInYear / eventsTotalInYear) * 100) : 0;
+
+  // 3. Locais dos Eventos (todos os eventos válidos: ativos e concluídos)
+  const validEventsAllYears = brides.filter(b => {
+    if (b.id === 58) return false;
+    const status = (b.status || '').trim().toLowerCase();
+    return status === 'ativa' || status === 'concluído' || status === 'concluido';
+  });
+
+  const locationCountMap = new Map<string, { name: string; count: number }>();
+  let eventsWithoutLocation = 0;
+  validEventsAllYears.forEach(b => {
+    const raw = (b.event_location || '').trim();
+    const lower = raw.toLowerCase();
+    if (!raw || raw === '-' || lower === 'não informado' || lower === 'nao informado') {
+      eventsWithoutLocation += 1;
+      return;
+    }
+    const existing = locationCountMap.get(lower);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      locationCountMap.set(lower, { name: raw, count: 1 });
+    }
+  });
+
+  const topLocations = Array.from(locationCountMap.values())
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'pt-BR'))
+    .slice(0, 3);
 
   const yearlyRevenueForFilter = payments.filter(p => {
     const d = p.payment_date ? parseDate(p.payment_date) : null;
@@ -427,7 +456,39 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
           {/* Row 2 */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 lg:gap-6">
             <StatCard label="Ticket Médio" value={`R$ ${stats.ticketMedio.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} icon={CircleDollarSign} color="text-indigo-500" />
-            <StatCard label="Eficiência Lucro" value={stats.efficiency} icon={Heart} color="text-pink-500" />
+            <div
+              onClick={() => setShowLocationsModal(true)}
+              className="cursor-pointer group relative touch-none select-none transition-transform active:scale-95"
+            >
+              <StatCard
+                label="Locais dos Eventos"
+                value={validEventsAllYears.length.toString()}
+                icon={MapPin}
+                color="text-[#883545]"
+              >
+                <div className="space-y-1 mt-1.5 pt-1.5 border-t border-slate-50">
+                  {topLocations.length === 0 ? (
+                    <div className="text-[11px] font-bold text-slate-400 italic">Nenhum local informado</div>
+                  ) : (
+                    topLocations.map((loc) => (
+                      <div key={loc.name} className="flex justify-between items-center gap-2 text-[11px] font-bold">
+                        <span className="text-slate-600 truncate">{loc.name}</span>
+                        <span className="text-[#883545] font-black shrink-0">{loc.count}</span>
+                      </div>
+                    ))
+                  )}
+                  {eventsWithoutLocation > 0 && (
+                    <div className="flex justify-between items-center gap-2 text-[10px] font-bold text-slate-400 pt-0.5">
+                      <span>Sem local informado</span>
+                      <span>{eventsWithoutLocation}</span>
+                    </div>
+                  )}
+                  <div className="text-[9px] font-black text-center text-[#883545]/50 uppercase tracking-widest pt-1 group-hover:text-[#883545] transition-colors">
+                    Clique para ver todos
+                  </div>
+                </div>
+              </StatCard>
+            </div>
             <div
               onClick={(e) => {
                 e.stopPropagation();
@@ -729,6 +790,12 @@ const DashboardView = ({ stats, payments, brides, onViewAll, filterYear, setFilt
         events={yearEvents}
         filterYear={filterYear}
         todayStart={todayStart}
+      />
+      <LocationsModal
+        isOpen={showLocationsModal}
+        onClose={() => setShowLocationsModal(false)}
+        events={validEventsAllYears}
+        filterYear={filterYear}
       />
       <PendingModal
         isOpen={showPendingModal}
@@ -1232,6 +1299,148 @@ const AnnualBalanceModal = ({ isOpen, onClose, events, filterYear, todayStart }:
               </span>
               <span className="text-base lg:text-lg font-black whitespace-nowrap">
                 R$ {totalBilled.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+const LocationsModal = ({ isOpen, onClose, events, filterYear }: { isOpen: boolean, onClose: () => void, events: Bride[], filterYear: string }) => {
+  const [scope, setScope] = useState<'all' | 'year'>('all');
+
+  const scopedEvents = scope === 'year'
+    ? events.filter(b => {
+        const d = b.event_date ? parseDate(b.event_date) : null;
+        return d && String(d.getFullYear()) === filterYear;
+      })
+    : events;
+
+  const map = new Map<string, { name: string; count: number }>();
+  let withoutLocation = 0;
+
+  scopedEvents.forEach(b => {
+    const raw = (b.event_location || '').trim();
+    const lower = raw.toLowerCase();
+    if (!raw || raw === '-' || lower === 'não informado' || lower === 'nao informado') {
+      withoutLocation += 1;
+      return;
+    }
+    const existing = map.get(lower);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      map.set(lower, { name: raw, count: 1 });
+    }
+  });
+
+  const rankedLocations = Array.from(map.values())
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'pt-BR'));
+
+  const totalWithLocation = scopedEvents.length - withoutLocation;
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 lg:p-4">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" />
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0, y: 20 }}
+            animate={{ scale: 1, opacity: 1, y: 0 }}
+            exit={{ scale: 0.9, opacity: 0, y: 20 }}
+            className="relative bg-white w-full max-w-2xl max-h-[90vh] rounded-2xl shadow-2xl overflow-hidden border border-[#883545]/10 flex flex-col"
+          >
+            <div className="bg-[#883545]/5 p-4 border-b border-[#883545]/10 flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="size-9 bg-[#883545] text-white rounded-xl flex items-center justify-center">
+                  <MapPin className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm lg:text-lg font-bold text-slate-800 leading-tight">
+                    Locais dos Eventos
+                  </h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                    {totalWithLocation} com local definido • {withoutLocation} sem local • {scopedEvents.length} totais
+                  </p>
+                </div>
+              </div>
+              <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-full transition-colors">
+                <X className="w-4 h-4 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="px-4 pt-3 pb-2 border-b border-slate-100 flex gap-2 shrink-0">
+              <button
+                onClick={() => setScope('all')}
+                className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${scope === 'all' ? 'bg-[#883545] text-white shadow-sm' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+              >
+                Todos os Anos ({events.length})
+              </button>
+              <button
+                onClick={() => setScope('year')}
+                className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${scope === 'year' ? 'bg-[#883545] text-white shadow-sm' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+              >
+                Apenas {filterYear}
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 lg:p-4">
+              {rankedLocations.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 text-xs font-bold italic">
+                  Nenhum evento com local informado neste período.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {rankedLocations.map((loc, idx) => {
+                    const pct = totalWithLocation > 0 ? Math.round((loc.count / totalWithLocation) * 100) : 0;
+                    return (
+                      <div key={loc.name} className="p-3 rounded-xl border border-slate-100 bg-slate-50/50 space-y-1.5">
+                        <div className="flex justify-between items-center gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="size-6 rounded-lg bg-[#883545]/10 text-[#883545] text-[10px] font-black flex items-center justify-center shrink-0">
+                              {idx + 1}º
+                            </span>
+                            <span className="text-xs font-bold text-slate-800 truncate">{loc.name}</span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[10px] font-bold text-slate-400">{pct}%</span>
+                            <span className="text-xs font-black text-[#883545] bg-[#883545]/10 px-2.5 py-0.5 rounded-full">
+                              {loc.count} {loc.count === 1 ? 'evento' : 'eventos'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-200/70 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#883545] rounded-full transition-all duration-500"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {withoutLocation > 0 && (
+                <div className="mt-4 p-3 rounded-xl bg-amber-50/70 border border-amber-200/60 flex justify-between items-center">
+                  <span className="text-xs font-bold text-amber-800">
+                    Eventos antigos / sem local cadastrado
+                  </span>
+                  <span className="text-xs font-black text-amber-800">
+                    {withoutLocation} {withoutLocation === 1 ? 'evento' : 'eventos'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-[#883545] text-white px-5 py-3.5 flex justify-between items-center shrink-0">
+              <span className="text-xs font-black uppercase tracking-widest">
+                Total de Eventos ({rankedLocations.length} {rankedLocations.length === 1 ? 'local' : 'locais'})
+              </span>
+              <span className="text-base lg:text-lg font-black">
+                {scopedEvents.length}
               </span>
             </div>
           </motion.div>
