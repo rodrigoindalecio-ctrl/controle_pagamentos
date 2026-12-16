@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Header } from "../../App";
 import { formatDisplayDate } from "../../App";
 import { Payment, Expense, Bride, DashboardStats, AppSettings } from "../../types";
-import { Copy, Plus, Filter, Search, CheckCircle, ChevronDown, Clock, Download, ChevronRight, FileText, AlertCircle, X, ExternalLink, RefreshCw, Calendar, MoreVertical, Edit, Trash2, XCircle } from "lucide-react";
+import { Copy, Plus, Filter, Search, CheckCircle, ChevronDown, Clock, Download, ChevronRight, FileText, AlertCircle, X, ExternalLink, RefreshCw, Calendar, MoreVertical, Edit, Trash2, XCircle, MapPin } from "lucide-react";
 import { parseDate, normalizeString } from "../../App";
 
 const FinanceView = ({ 
@@ -147,6 +147,7 @@ const FinanceView = ({
             isOpen={isFinanceModalOpen || !!editingItem}
             onClose={() => { setIsFinanceModalOpen(false); setEditingItem(null); }}
             brides={brides}
+            payments={payments}
             partners={settings.partners}
             onAddPayment={onAddPayment}
             onAddExpense={onAddExpense}
@@ -497,6 +498,7 @@ const FinanceModal = ({
   isOpen, 
   onClose, 
   brides, 
+  payments,
   partners, 
   onAddPayment, 
   onAddExpense, 
@@ -510,6 +512,7 @@ const FinanceModal = ({
   isOpen: boolean, 
   onClose: () => void, 
   brides: Bride[], 
+  payments: Payment[],
   partners: string[], 
   onAddPayment: (p: any) => Promise<boolean>, 
   onAddExpense: (e: any) => Promise<boolean>,
@@ -620,6 +623,47 @@ const FinanceModal = ({
     }
   };
 
+  const selectedBride = (type === 'entrada' && formData.bride_id && Number(formData.bride_id) !== 58)
+    ? brides.find(b => String(b.id) === String(formData.bride_id)) || null
+    : null;
+
+  const clientSummary = (() => {
+    if (!selectedBride) return null;
+    const contractValue = Number(selectedBride.contract_value) || 0;
+    const basePaid = payments
+      .filter(p =>
+        String(p.bride_id) === String(selectedBride.id) &&
+        (p.status || '').trim().toLowerCase() === 'pago' &&
+        (!itemToEdit || itemToEdit.isExpense || String(p.id) !== String(itemToEdit.id))
+      )
+      .reduce((sum, p) => sum + (Number(p.amount_paid) || 0), 0);
+
+    const currentBalance = Math.max(0, contractValue - basePaid);
+    const enteredAmount = Number(formData.amount) || 0;
+    const projectedPaid = basePaid + enteredAmount;
+    const projectedBalance = Math.max(0, contractValue - projectedPaid);
+    const excessAmount = Math.max(0, projectedPaid - contractValue);
+    const isOverpaying = enteredAmount > 0 && excessAmount > 0.01;
+    const willSettle = enteredAmount > 0 && currentBalance > 0.01 && Math.abs(projectedPaid - contractValue) <= 0.01;
+    const isAlreadySettled = contractValue > 0 && currentBalance <= 0.01;
+    const paidPercent = contractValue > 0 ? Math.min(100, Math.round((basePaid / contractValue) * 100)) : 0;
+    const projectedPercent = contractValue > 0 ? Math.min(100, Math.round((projectedPaid / contractValue) * 100)) : 0;
+
+    return {
+      contractValue,
+      basePaid,
+      currentBalance,
+      enteredAmount,
+      projectedBalance,
+      excessAmount,
+      isOverpaying,
+      willSettle,
+      isAlreadySettled,
+      paidPercent,
+      projectedPercent
+    };
+  })();
+
   if (!isOpen) return null;
 
   return (
@@ -635,7 +679,7 @@ const FinanceModal = ({
         initial={{ scale: 0.9, opacity: 0, y: 20 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.9, opacity: 0, y: 20 }}
-        className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden border border-[#883545]/10"
+        className="relative bg-white w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl border border-[#883545]/10"
       >
         <div className="p-6 lg:p-8">
           <div className="flex justify-between items-center mb-6">
@@ -757,6 +801,82 @@ const FinanceModal = ({
                 </>
               )
             )}
+            {type === 'entrada' && selectedBride && clientSummary && (
+              <div className="rounded-2xl bg-slate-50 border border-[#883545]/10 p-3.5 space-y-2.5">
+                {(selectedBride.status === 'Cancelado' || selectedBride.status === 'Inativa') && (
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-black uppercase tracking-wider">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {selectedBride.status === 'Cancelado'
+                        ? 'Contrato Cancelado (lançamento de multa)'
+                        : 'Cliente com status Inativa'}
+                    </span>
+                  </div>
+                )}
+
+                {clientSummary.isAlreadySettled && (
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black uppercase tracking-wider">
+                    <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Contrato já está 100% quitado!</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-500">
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="truncate text-slate-700 font-extrabold">
+                      {selectedBride.service_type || 'Serviço não definido'}
+                    </span>
+                    {selectedBride.event_location && selectedBride.event_location !== '-' && (
+                      <>
+                        <span className="text-slate-300">•</span>
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <MapPin className="w-3 h-3 text-[#883545]/60 shrink-0" />
+                          <span className="truncate">{selectedBride.event_location}</span>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <span className="text-[#883545] font-black shrink-0">{clientSummary.paidPercent}% pago</span>
+                </div>
+
+                <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden relative">
+                  {clientSummary.enteredAmount > 0 && revenueSegment === 'assessoria' && (
+                    <div
+                      className="absolute inset-y-0 left-0 bg-emerald-300 transition-all duration-300"
+                      style={{ width: `${clientSummary.projectedPercent}%` }}
+                    />
+                  )}
+                  <div
+                    className="relative h-full bg-emerald-500 rounded-full transition-all duration-300"
+                    style={{ width: `${clientSummary.paidPercent}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-200/60">
+                  <div>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                      {selectedBride.status === 'Cancelado' ? 'Multa' : 'Contrato'}
+                    </p>
+                    <p className="text-xs font-black text-slate-700 whitespace-nowrap">
+                      R$ {clientSummary.contractValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Já Pago</p>
+                    <p className="text-xs font-black text-emerald-600 whitespace-nowrap">
+                      R$ {clientSummary.basePaid.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[9px] font-black text-[#883545] uppercase tracking-widest">A Pagar</p>
+                    <p className="text-xs font-black text-[#883545] whitespace-nowrap">
+                      R$ {clientSummary.currentBalance.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between ml-1">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Descrição</label>
@@ -771,7 +891,7 @@ const FinanceModal = ({
               <input
                 required
                 type="text"
-                placeholder={type === 'entrada' ? "Ex: Parcela 02/10" : "Ex: Uber para evento"}
+                placeholder={type === 'entrada' ? "Ex: Entrada / Mensalidade" : "Ex: Uber para evento"}
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 className="w-full rounded-xl border-none bg-slate-50 text-sm p-4 focus:ring-2 focus:ring-[#883545]/20 font-bold shadow-inner"
@@ -789,7 +909,19 @@ const FinanceModal = ({
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Valor (R$)</label>
+                <div className="flex items-center justify-between ml-1 gap-1">
+                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Valor (R$)</label>
+                  {type === 'entrada' && revenueSegment === 'assessoria' && clientSummary && clientSummary.currentBalance > 0.01 && (
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, amount: clientSummary.currentBalance.toFixed(2) })}
+                      className="text-[9px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-200 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                      title="Preencher valor restante do contrato"
+                    >
+                      Quitar saldo
+                    </button>
+                  )}
+                </div>
                 <input
                   required
                   type="number"
@@ -801,6 +933,43 @@ const FinanceModal = ({
                 />
               </div>
             </div>
+
+            {type === 'entrada' && revenueSegment === 'assessoria' && clientSummary && clientSummary.enteredAmount > 0 && (
+              <div className={`px-3.5 py-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                clientSummary.isOverpaying
+                  ? 'bg-amber-50 border-amber-200 text-amber-800'
+                  : clientSummary.willSettle
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    : 'bg-slate-50 border-slate-200/80 text-slate-600'
+              }`}>
+                {clientSummary.isOverpaying ? (
+                  <>
+                    <span className="flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      Valor acima do saldo restante!
+                    </span>
+                    <span className="font-black whitespace-nowrap">
+                      +R$ {clientSummary.excessAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </>
+                ) : clientSummary.willSettle ? (
+                  <>
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                      Quita o contrato!
+                    </span>
+                    <span className="font-black whitespace-nowrap">Restará R$ 0,00</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Após este lançamento, restará:</span>
+                    <span className="font-black text-[#883545] whitespace-nowrap">
+                      R$ {clientSummary.projectedBalance.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
             {type === 'saida' && (
               <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Categoria</label>
